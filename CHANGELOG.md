@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.0.3
+
+- Fixed a regression of 2.0.2 for doctrine types registered with a `*NormalizableThroughLookupType` class by other packages (e.g. `buron-digital/date-time-precision`) or the app (`types` in the `doctrine.yaml`) instead of the automatic registration. With `doctrine/doctrine-bundle` 3.4, `doctrine/dbal` 4.6 and `doctrine/orm` 3.8 (or without the ORM), the type services of the bundle gave each connection a type provider with instances of its own for those types, which didn't know their class and failed on every conversion (e.g. hydration or `doctrine:schema:update`) with `TypeNotRegistered: Type of the class …ThroughLookupType@… is not registered.`
+  - The bundle registers every lookup type of the type configuration whose name is a class as a service with its class as well, not only the ones of the `implementation_directories`. Types tagged by the app (e.g. with `#[AsDbalType]`) still take precedence.
+  - The compiler pass of the bundle runs with the priority -5 (type "before optimization"): after the compiler passes of other bundles with the default priority, which add their types to the type configuration, and before the DoctrineBundle registers the types (priority -10).
+
 ## 2.0.2
 
 - The doctrine types of the automatic registration (`*NormalizableThroughLookupType`) no longer depend on finding their own instance in the global type registry of `doctrine/dbal` to know the class they convert. With `doctrine/doctrine-bundle` 3.4, `doctrine/dbal` 4.6 and `doctrine/orm` 3.8 (or without the ORM), the types are resolved through the type provider of the connection, and a reboot of the kernel (e.g. in tests) replaces the instances in the global type registry. A type instance of the previous container then failed with `TypeNotRegistered: Type of the class …ThroughLookupType@… is not registered.`

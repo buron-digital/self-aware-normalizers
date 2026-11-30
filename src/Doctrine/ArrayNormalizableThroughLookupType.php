@@ -26,7 +26,9 @@ final class ArrayNormalizableThroughLookupType extends Type
      */
     public function __construct(?string $className = null)
     {
-        if ($className !== null && !class_exists($className)) {
+        if ($className !== null
+            && !class_exists($className)
+        ) {
             throw new Exception\InvalidTypeName($className);
         }
 

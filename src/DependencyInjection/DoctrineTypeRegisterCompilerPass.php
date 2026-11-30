@@ -21,6 +21,10 @@ use Symfony\Component\DependencyInjection\ContainerBuilder;
 use Symfony\Component\DependencyInjection\Definition;
 
 /**
+ * Added with the priority -5 of the type "before optimization" (see SelfAwareNormalizersBundle): after the compiler passes of other
+ * bundles with the default priority 0 (e.g. buron-digital/date-time-precision), which add their types to the type configuration, and
+ * before the RegisterDbalTypePass of the DoctrineBundle (priority -10), which reads the type configuration and the tagged services.
+ *
  * @internal
  *
  * @codeCoverageIgnore
@@ -32,6 +36,17 @@ final readonly class DoctrineTypeRegisterCompilerPass implements CompilerPassInt
     private const string PHP_FILE_PATTERN = '/\.php$/';
     private const string DBAL_TYPE_TAG = 'doctrine.dbal.type';
     private const string TYPE_SERVICE_ID_PREFIX = 'self_aware_normalizers.doctrine_type.';
+
+    /**
+     * Types that look up the class they convert through their name in the global type registry unless they get the class.
+     */
+    private const array LOOKUP_TYPE_CLASSES = [
+        StringNormalizableThroughLookupType::class,
+        ArrayNormalizableThroughLookupType::class,
+        BoolNormalizableThroughLookupType::class,
+        FloatNormalizableThroughLookupType::class,
+        IntNormalizableThroughLookupType::class,
+    ];
 
     /**
      * Only exists from doctrine/doctrine-bundle 3.4 on. From that version on, services tagged with "doctrine.dbal.type" are registered
@@ -88,27 +103,10 @@ final readonly class DoctrineTypeRegisterCompilerPass implements CompilerPassInt
                     continue;
                 }
 
-                // The class is still registered by the type configuration of the DoctrineBundle, which puts the types into the global
-                // type registry, so they stay available for code that resolves them there (e.g. through Type::getType()). That type
-                // instance looks up its class through its name in the global type registry.
+                // The class is registered by the type configuration of the DoctrineBundle, which puts the types into the global type
+                // registry, so they stay available for code that resolves them there (e.g. through Type::getType()). That type instance
+                // looks up its class through its name in the global type registry.
                 $typeDefinitions[$className] = ['class' => $typeClass];
-
-                // The service takes precedence over the type configuration where the DoctrineBundle resolves the types (the type
-                // provider of each connection or the global type registry). It knows the class it converts, so it doesn't depend on
-                // the deprecated lookup of its name in the global type registry, which doesn't find instances of the type provider of a
-                // connection or of a previous container (after a reboot of the kernel).
-                if ($registerTypeServices
-                    && !array_key_exists($className, $typeNamesOfTaggedServices)
-                ) {
-                    $container->setDefinition(
-                        self::TYPE_SERVICE_ID_PREFIX.$className,
-                        new Definition($typeClass, [$className])
-                            ->setPublic(false)
-                            ->addTag(self::DBAL_TYPE_TAG, [
-                                'type_name' => $className,
-                            ]),
-                    );
-                }
             }
         }
 
@@ -136,6 +134,74 @@ final readonly class DoctrineTypeRegisterCompilerPass implements CompilerPassInt
         }
 
         $container->setParameter(self::TYPE_DEFINITION_PARAMETER, $typeDefinitions);
+
+        if ($registerTypeServices) {
+            $this->registerLookupTypesAsServices($container, $typeDefinitions, $typeNamesOfTaggedServices);
+        }
+    }
+
+    /**
+     * Registers every lookup type of the type configuration as a service that knows the class it converts. Not only the types of the
+     * implementation directories, but also the ones configured by the app (doctrine.yaml) or other bundles (e.g. by
+     * buron-digital/date-time-precision through a compiler pass).
+     *
+     * The service takes precedence over the type configuration where the DoctrineBundle resolves the types (the type provider of each
+     * connection or the global type registry). It knows the class it converts, so it doesn't depend on the deprecated lookup of its name
+     * in the global type registry, which doesn't find instances of the type provider of a connection or of a previous container (after a
+     * reboot of the kernel).
+     *
+     * Every lookup type of the configuration needs the service: the DoctrineBundle builds the type provider of a connection from the
+     * configured types and the tagged services. As soon as there is a single tagged service, it gets a service locator of its own
+     * (instead of sharing the one of the global type registry) with instances of its own of the configured types. Those instances
+     * aren't registered in the global type registry, so without the class they can't convert anything.
+     *
+     * @param array<string, array{class: string}> $typeDefinitions
+     * @param array<string, true>                 $typeNamesOfTaggedServices
+     */
+    private function registerLookupTypesAsServices(
+        ContainerBuilder $container,
+        array $typeDefinitions,
+        array $typeNamesOfTaggedServices,
+    ): void {
+        foreach ($typeDefinitions as $typeName => $typeDefinition) {
+            // Types tagged by the app or other bundles (e.g. with #[AsDbalType]) take precedence
+            if (array_key_exists($typeName, $typeNamesOfTaggedServices)) {
+                continue;
+            }
+
+            // The lookup types only convert the class of their type name
+            if (!class_exists($typeName)) {
+                continue;
+            }
+
+            // The class might still be a parameter placeholder at this stage
+            $typeClass = $container->getParameterBag()->resolveValue($typeDefinition['class']);
+            if (!is_string($typeClass)
+                || !self::isLookupType($typeClass)
+            ) {
+                continue;
+            }
+
+            $container->setDefinition(
+                self::TYPE_SERVICE_ID_PREFIX.$typeName,
+                new Definition($typeClass, [$typeName])
+                    ->setPublic(false)
+                    ->addTag(self::DBAL_TYPE_TAG, [
+                        'type_name' => $typeName,
+                    ]),
+            );
+        }
+    }
+
+    private static function isLookupType(string $typeClass): bool
+    {
+        foreach (self::LOOKUP_TYPE_CLASSES as $lookupTypeClass) {
+            if (is_a($typeClass, $lookupTypeClass, true)) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /**

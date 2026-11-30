@@ -5,7 +5,9 @@ declare(strict_types=1);
 namespace BuronDigital\SelfAwareNormalizers\Doctrine;
 
 use BuronDigital\SelfAwareNormalizers\DependencyInjection\DoctrineTypeRegisterCompilerPass;
+use BuronDigital\SelfAwareNormalizers\Test\DoctrineKernel\ConfiguredValueObject\BoxNumber;
 use BuronDigital\SelfAwareNormalizers\Test\DoctrineKernel\DoctrineTestKernel;
+use BuronDigital\SelfAwareNormalizers\Test\DoctrineKernel\OtherPackage\RiderName;
 use BuronDigital\SelfAwareNormalizers\Test\DoctrineKernel\ValueObject\HorseName;
 use BuronDigital\SelfAwareNormalizers\Test\DoctrineKernel\ValueObject\StableNumber;
 use Doctrine\DBAL\Connection;
@@ -40,6 +42,19 @@ final class AutomaticDoctrineTypesInKernelTest extends TestCase
         }
 
         $this->kernels = [];
+
+        // Resets the deprecation tracking enabled by tests, so it doesn't stay enabled (with the triggered deprecations) for later tests
+        Deprecation::disable();
+
+        parent::tearDown();
+    }
+
+    #[\Override]
+    public static function tearDownAfterClass(): void
+    {
+        DoctrineTestKernel::removeRunDirectory();
+
+        parent::tearDownAfterClass();
     }
 
     /**
@@ -95,6 +110,67 @@ final class AutomaticDoctrineTypesInKernelTest extends TestCase
         self::assertSame('VARCHAR(255)', $stringSqlDeclaration);
         self::assertSame('INTEGER', $intSqlDeclaration);
         self::assertSame(0, $deprecationsAfter - $deprecationsBefore);
+    }
+
+    /**
+     * Types registered with a lookup type class only through the type configuration of the DoctrineBundle, by another package (like
+     * buron-digital/date-time-precision) or in the doctrine.yaml, are resolved through the same instances as the types of the bundle.
+     * With 2.0.2, the connection got instances of its own for them that didn't know their class and failed with
+     * `TypeNotRegistered: Type of the class …ThroughLookupType@… is not registered.`.
+     */
+    #[Test]
+    public function types_configured_by_other_packages_or_the_app_convert_through_the_connection(): void
+    {
+        // -- Arrange
+        Deprecation::enableTrackingDeprecations();
+
+        $platform = new SQLitePlatform();
+        $connection = $this->connection($this->bootKernel());
+
+        $deprecationsBefore = Deprecation::getTriggeredDeprecations()[self::DBAL_TYPE_REGISTRY_DEPRECATION] ?? 0;
+
+        // -- Act
+        $stringType = $connection->getConfiguration()->getTypeProvider()->get(RiderName::class);
+        $intType = $connection->getConfiguration()->getTypeProvider()->get(BoxNumber::class);
+
+        $convertedString = $connection->convertToPHPValue('Anna', RiderName::class);
+        $convertedInt = $connection->convertToPHPValue(3, BoxNumber::class);
+        $stringSqlDeclaration = $stringType->getSQLDeclaration([], $platform);
+
+        $deprecationsAfter = Deprecation::getTriggeredDeprecations()[self::DBAL_TYPE_REGISTRY_DEPRECATION] ?? 0;
+
+        // -- Assert
+        self::assertInstanceOf(StringNormalizableThroughLookupType::class, $stringType);
+        self::assertInstanceOf(IntNormalizableThroughLookupType::class, $intType);
+        self::assertEquals(new RiderName('Anna'), $convertedString);
+        self::assertEquals(new BoxNumber(3), $convertedInt);
+        self::assertSame('VARCHAR(255)', $stringSqlDeclaration);
+        self::assertSame(0, $deprecationsAfter - $deprecationsBefore);
+    }
+
+    #[Test]
+    public function types_configured_by_other_packages_or_the_app_still_convert_after_a_reboot(): void
+    {
+        // -- Arrange
+        $platform = new SQLitePlatform();
+
+        $kernel = $this->bootKernel();
+        $stringTypeOfFirstKernel = $this->typeOfConnection($kernel, RiderName::class);
+        $intTypeOfFirstKernel = $this->typeOfConnection($kernel, BoxNumber::class);
+
+        $connectionOfSecondKernel = $this->connection($this->bootKernel());
+
+        // -- Act
+        $convertedStringOfFirstKernel = $stringTypeOfFirstKernel->convertToPHPValue('Anna', $platform);
+        $convertedIntOfFirstKernel = $intTypeOfFirstKernel->convertToPHPValue(3, $platform);
+        $convertedStringOfSecondKernel = $connectionOfSecondKernel->convertToPHPValue('Anna', RiderName::class);
+        $convertedIntOfSecondKernel = $connectionOfSecondKernel->convertToPHPValue(3, BoxNumber::class);
+
+        // -- Assert
+        self::assertEquals(new RiderName('Anna'), $convertedStringOfFirstKernel);
+        self::assertEquals(new BoxNumber(3), $convertedIntOfFirstKernel);
+        self::assertEquals(new RiderName('Anna'), $convertedStringOfSecondKernel);
+        self::assertEquals(new BoxNumber(3), $convertedIntOfSecondKernel);
     }
 
     /**

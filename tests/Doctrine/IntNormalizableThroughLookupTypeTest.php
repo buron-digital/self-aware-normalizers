@@ -17,6 +17,17 @@ use PHPUnit\Framework\TestCase;
 #[CoversClass(IntNormalizableThroughLookupType::class)]
 final class IntNormalizableThroughLookupTypeTest extends TestCase
 {
+    /**
+     * Resets the deprecation tracking enabled by tests, so it doesn't stay enabled (with the triggered deprecations) for later tests.
+     */
+    #[\Override]
+    protected function tearDown(): void
+    {
+        Deprecation::disable();
+
+        parent::tearDown();
+    }
+
     #[Test]
     public function get_sql_declaration_and_convert_works(): void
     {
