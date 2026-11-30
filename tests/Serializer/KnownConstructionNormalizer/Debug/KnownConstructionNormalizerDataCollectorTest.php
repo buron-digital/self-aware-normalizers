@@ -86,6 +86,14 @@ final class KnownConstructionNormalizerDataCollectorTest extends TestCase
         parent::tearDown();
     }
 
+    #[\Override]
+    public static function tearDownAfterClass(): void
+    {
+        TestKernel::removeRunDirectory();
+
+        parent::tearDownAfterClass();
+    }
+
     #[Test]
     public function the_panel_shows_how_the_classes_of_the_request_were_handled(): void
     {

@@ -53,6 +53,14 @@ final class KnownConstructionNormalizerCompilerPassTest extends TestCase
         parent::tearDown();
     }
 
+    #[\Override]
+    public static function tearDownAfterClass(): void
+    {
+        TestKernel::removeRunDirectory();
+
+        parent::tearDownAfterClass();
+    }
+
     #[Test]
     public function known_construction_normalizer_uses_the_type_extractor_and_default_context_of_the_fallback(): void
     {
