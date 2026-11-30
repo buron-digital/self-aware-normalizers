@@ -1,5 +1,13 @@
 # Changelog
 
+## 2.0.2
+
+- The doctrine types of the automatic registration (`*NormalizableThroughLookupType`) no longer depend on finding their own instance in the global type registry of `doctrine/dbal` to know the class they convert. With `doctrine/doctrine-bundle` 3.4, `doctrine/dbal` 4.6 and `doctrine/orm` 3.8 (or without the ORM), the types are resolved through the type provider of the connection, and a reboot of the kernel (e.g. in tests) replaces the instances in the global type registry. A type instance of the previous container then failed with `TypeNotRegistered: Type of the class …ThroughLookupType@… is not registered.`
+  - The types take the class they convert as an optional constructor argument (`new StringNormalizableThroughLookupType(UserName::class)`). With it, the class isn't looked up anymore, so the deprecated `Type::lookupName()` isn't called.
+  - From `doctrine/doctrine-bundle` 3.4 on, the bundle registers each type as a service with its class as well (tagged with `doctrine.dbal.type`). The DoctrineBundle uses these instances for the connections. Types already tagged by the app (e.g. with `#[AsDbalType]`) or configured in the `doctrine.yaml` take precedence as before.
+  - The types are still registered through the type configuration of the DoctrineBundle, so they stay available in the global type registry for code using `Type::getType()`. Those instances and types created without the class still look up their class through their name in the global type registry (deprecated since `doctrine/dbal` 4.6).
+- Removed the deprecated abstract doctrine type `StringEnumType`. It was announced to be removed in 2.0.0, but its removal was forgotten (in 2.0.0 and 2.0.1) and is made up for with this release. See the [upgrade guide](./UPGRADE.md#removed-the-stringenumtype) for how to switch to the automatic doctrine types.
+
 ## 2.0.1
 
 - Removed the deprecated abstract doctrine types (`StringNormalizableType`, `IntNormalizableType`, `FloatNormalizableType`, `BoolNormalizableType` and `ArrayNormalizableType`). They were announced to be removed in 2.0.0, but their removal was forgotten and is made up for with this release. See the [upgrade guide](./UPGRADE.md#removed-the-abstract-doctrine-types) for how to switch to the automatic doctrine types.

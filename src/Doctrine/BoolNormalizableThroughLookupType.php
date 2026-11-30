@@ -13,12 +13,30 @@ final class BoolNormalizableThroughLookupType extends Type
     /**
      * @var class-string<BoolNormalizable>|null
      */
-    private ?string $className = null;
+    private ?string $className;
+
+    /**
+     * The bundle passes the class the type converts to the types it registers. Without it (e.g. for a type registered with only its
+     * class), the class is looked up through the name the type instance is registered under in the global type registry. That lookup
+     * is deprecated since doctrine/dbal 4.6 and only finds the instance that is registered there.
+     *
+     * @param class-string<BoolNormalizable>|null $className
+     *
+     * @throws Exception\InvalidTypeName
+     */
+    public function __construct(?string $className = null)
+    {
+        if ($className !== null && !class_exists($className)) {
+            throw new Exception\InvalidTypeName($className);
+        }
+
+        $this->className = $className;
+    }
 
     #[\Override]
     public function getSQLDeclaration(array $column, AbstractPlatform $platform): string
     {
-        $className = $this->getClassNameThroughLookup();
+        $className = $this->getClassName();
         $reflectionClass = new \ReflectionClass($className);
 
         if ($reflectionClass->implementsInterface(NormalizableTypeWithSQLDeclaration::class)) {
@@ -41,7 +59,7 @@ final class BoolNormalizableThroughLookupType extends Type
             return null;
         }
 
-        $className = $this->getClassNameThroughLookup();
+        $className = $this->getClassName();
 
         return $className::denormalize($value);
     }
@@ -64,18 +82,20 @@ final class BoolNormalizableThroughLookupType extends Type
     }
 
     /**
-     * The class name is resolved once per type instance. Doctrine creates one instance per type name and reuses it, so the hot path of
-     * the conversion doesn't need a lookup in the type registry, which is expensive and deprecated since doctrine/dbal 4.6 (every call
-     * triggers a deprecation).
+     * Without a class name from the constructor, the class name is looked up once per type instance, as the lookup in the global type
+     * registry is expensive and deprecated since doctrine/dbal 4.6 (every call triggers a deprecation).
      *
      * @return class-string<BoolNormalizable>
      */
-    private function getClassNameThroughLookup(): string
+    private function getClassName(): string
     {
         return $this->className ??= $this->lookupClassName();
     }
 
     /**
+     * Only finds the type instance that is registered in the global type registry. The types of the type provider of a connection
+     * (doctrine/doctrine-bundle 3.4 with doctrine/dbal 4.6) or of a previous container (after a reboot of the kernel) aren't.
+     *
      * @return class-string<BoolNormalizable>
      */
     private function lookupClassName(): string

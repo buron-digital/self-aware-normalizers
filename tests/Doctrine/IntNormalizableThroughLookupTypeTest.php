@@ -125,4 +125,48 @@ final class IntNormalizableThroughLookupTypeTest extends TestCase
         self::assertEquals($value, $convertedValue);
         self::assertSame($databaseValue, $convertedDatabaseValue);
     }
+
+    /**
+     * The types registered by the bundle know their class, so they work without a registration in the global type registry, e.g. in
+     * the type provider of a connection or after a reboot of the kernel replaced the instances in the global type registry.
+     */
+    #[Test]
+    public function get_sql_declaration_and_convert_works_with_class_name_without_lookup(): void
+    {
+        // -- Arrange
+        Deprecation::enableTrackingDeprecations();
+
+        $platform = new PostgreSQLPlatform();
+        $doctrineType = new IntNormalizableThroughLookupType(Limit::class);
+
+        $value = new Limit(60);
+
+        $deprecationsBefore = Deprecation::getUniqueTriggeredDeprecationsCount();
+
+        // -- Act
+        $sqlDeclaration = $doctrineType->getSQLDeclaration([], $platform);
+
+        $databaseValue = $doctrineType->convertToDatabaseValue($value, $platform);
+        $convertedValue = $doctrineType->convertToPHPValue($databaseValue, $platform);
+
+        $deprecationsAfter = Deprecation::getUniqueTriggeredDeprecationsCount();
+
+        // -- Assert
+        self::assertSame('INT', $sqlDeclaration);
+        self::assertEquals($value, $convertedValue);
+        self::assertSame(0, $deprecationsAfter - $deprecationsBefore);
+    }
+
+    #[Test]
+    public function construction_fails_on_invalid_class_name(): void
+    {
+        // -- Assert
+        $this->expectException(Exception\InvalidTypeName::class);
+
+        // -- Act
+        /**
+         * @psalm-suppress ArgumentTypeCoercion Invalid on purpose
+         */
+        new IntNormalizableThroughLookupType(sprintf('invalid-%s', Limit::class));
+    }
 }

@@ -4,20 +4,22 @@ declare(strict_types=1);
 
 namespace BuronDigital\SelfAwareNormalizers\Test\Doctrine;
 
-use BuronDigital\SelfAwareNormalizers\Doctrine\StringEnumType;
-use BuronDigital\SelfAwareNormalizers\Test\ValueObject\UserRole;
+use Doctrine\DBAL\Platforms\AbstractPlatform;
+use Doctrine\DBAL\Types\Type;
 
-final class UserRoleType extends StringEnumType
+/**
+ * Custom Doctrine type of the doctrine_type_directories, registered through its getTypeName() method.
+ */
+final class UserRoleType extends Type
 {
-    #[\Override]
     public static function getTypeName(): string
     {
         return 'user_role';
     }
 
     #[\Override]
-    public static function getClass(): string
+    public function getSQLDeclaration(array $column, AbstractPlatform $platform): string
     {
-        return UserRole::class;
+        return $platform->getStringTypeDeclarationSQL($column);
     }
 }

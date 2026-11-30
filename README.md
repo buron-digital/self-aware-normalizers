@@ -2,7 +2,7 @@
 
 Value objects and DTOs that know how to normalize and denormalize themselves. Implement one small interface and the class works with the Symfony serializer and as a Doctrine type – without writing a single custom normalizer or Doctrine type.
 
-[![Latest Stable Version](https://img.shields.io/badge/stable-2.0.1-blue)](https://packagist.org/packages/buron-digital/self-aware-normalizers)
+[![Latest Stable Version](https://img.shields.io/badge/stable-2.0.2-blue)](https://packagist.org/packages/buron-digital/self-aware-normalizers)
 [![PHP Version Require](https://img.shields.io/badge/php-8.5|8.6-5b5d95)](https://packagist.org/packages/buron-digital/self-aware-normalizers)
 [![codecov](https://codecov.io/gh/buron-digital/self-aware-normalizers/branch/main/graph/badge.svg?token=BL0JKZYLBG)](https://codecov.io/gh/buron-digital/self-aware-normalizers)
 ![Packagist Downloads](https://img.shields.io/packagist/dt/buron-digital/self-aware-normalizers)
@@ -198,6 +198,8 @@ class User
 ```
 
 Types that are already registered under the same name (for example in your `doctrine.yaml`) take precedence and aren't overwritten.
+
+Each type knows the class it converts. When you register one of the types yourself, pass the class to it (e.g. `new StringNormalizableThroughLookupType(UserName::class)`). Without it, the type looks up its class through the name it's registered under in the global type registry of Doctrine DBAL, which is deprecated since `doctrine/dbal` 4.6 and doesn't work for types of the type provider of a connection.
 
 In queries, you can use plain scalar values instead of value objects. Values of type `string`, `int`, `float` and `bool` are passed through to the database as they are:
 
