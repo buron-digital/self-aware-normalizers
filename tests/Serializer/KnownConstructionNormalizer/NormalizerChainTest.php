@@ -61,6 +61,14 @@ final class NormalizerChainTest extends TestCase
         parent::tearDown();
     }
 
+    #[\Override]
+    public static function tearDownAfterClass(): void
+    {
+        TestKernel::removeRunDirectory();
+
+        parent::tearDownAfterClass();
+    }
+
     // -- Claims
 
     #[Test]

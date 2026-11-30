@@ -10,6 +10,7 @@ use Symfony\Component\Config\Loader\LoaderInterface;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
 use Symfony\Component\DependencyInjection\Definition;
 use Symfony\Component\DependencyInjection\Reference;
+use Symfony\Component\Filesystem\Filesystem;
 use Symfony\Component\HttpKernel\Bundle\BundleInterface;
 use Symfony\Component\HttpKernel\Kernel;
 use Symfony\Component\PropertyInfo\Extractor\PhpDocExtractor;
@@ -153,6 +154,20 @@ final class TestKernel extends Kernel
     public function getLogDir(): string
     {
         return sprintf('%s/log', self::runDirectory());
+    }
+
+    /**
+     * Removes the cache and log directory of the test run, so the run doesn't leave it behind. The next kernel gets a new one.
+     */
+    public static function removeRunDirectory(): void
+    {
+        if (self::$runDirectory === null) {
+            return;
+        }
+
+        new Filesystem()->remove(self::$runDirectory);
+
+        self::$runDirectory = null;
     }
 
     private static function runDirectory(): string
