@@ -382,43 +382,42 @@ final class KnownConstructionNormalizer implements NormalizerInterface, Denormal
         array $context,
     ): object {
         $arguments = [];
-        foreach ($plan['parameters'] as [$name, $kind, $targetClass, $allowsNull, $hasDefault, $default, $extra, $isList]) {
-            if (!array_key_exists($name, $data)) {
-                // Same order as AbstractNormalizer::instantiateObject(): default value, then null for a nullable parameter
-                if ($hasDefault) {
-                    $arguments[$name] = $default;
-                    continue;
+        $name = null;
+        // One try for all parameters instead of one per parameter: $name is the one of the parameter that failed
+        try {
+            foreach ($plan['parameters'] as [$name, $kind, $targetClass, $allowsNull, $hasDefault, $default, $extra, $isList]) {
+                $value = $data[$name] ?? null;
+                if ($value === null) {
+                    $isMissing = !array_key_exists($name, $data);
+
+                    // Same order as AbstractNormalizer::instantiateObject(): default value, then null for a nullable parameter
+                    if ($isMissing
+                        && $hasDefault
+                    ) {
+                        $arguments[$name] = $default;
+                        continue;
+                    }
+                    if ($allowsNull) {
+                        $arguments[$name] = null;
+                        continue;
+                    }
+
+                    throw $isMissing
+                        ? Exception\FallbackIsRequired::missingValue()
+                        : Exception\FallbackIsRequired::nullForNonNullableParameter();
                 }
-                if ($allowsNull) {
-                    $arguments[$name] = null;
-                    continue;
+
+                // symfony/serializer 8.2 deprecates an array that isn't a list for a list, 8.1 accepts it: left to the PropertyNormalizer
+                if ($isList
+                    && is_array($value)
+                    && !array_is_list($value)
+                ) {
+                    throw Exception\FallbackIsRequired::notAList();
                 }
 
-                throw Exception\FallbackIsRequired::missingValue()->at($class, $name);
-            }
-
-            $value = $data[$name];
-            if ($value === null) {
-                if ($allowsNull) {
-                    $arguments[$name] = null;
-                    continue;
-                }
-
-                throw Exception\FallbackIsRequired::nullForNonNullableParameter()->at($class, $name);
-            }
-
-            // symfony/serializer 8.2 deprecates an array that isn't a list for a list, 8.1 accepts it: left to the PropertyNormalizer
-            if ($isList
-                && is_array($value)
-                && !array_is_list($value)
-            ) {
-                throw Exception\FallbackIsRequired::notAList()->at($class, $name);
-            }
-
-            /**
-             * @var class-string $targetClass Only used for the kinds with a class
-             */
-            try {
+                /**
+                 * @var class-string $targetClass Only used for the kinds with a class
+                 */
                 $arguments[$name] = match ($kind) {
                     ParameterKind::STRING => is_string($value)
                         ? $value
@@ -446,11 +445,22 @@ final class KnownConstructionNormalizer implements NormalizerInterface, Denormal
                          */
                         ? self::validateScalarList($value, $extra, $isIntCastToFloat)
                         : throw Exception\FallbackIsRequired::unexpectedValue('array', $value),
-                    ParameterKind::VALUE_OBJECT_STRING,
+                    // The most common kinds, denormalized without the call of denormalizeValueObject()
+                    ParameterKind::VALUE_OBJECT_STRING => is_string($value)
+                        /**
+                         * @var class-string<StringNormalizable> $targetClass
+                         */
+                        ? $targetClass::denormalize($value)
+                        : throw Exception\FallbackIsRequired::unexpectedValue('string', $value),
+                    ParameterKind::VALUE_OBJECT_ARRAY => is_array($value)
+                        /**
+                         * @var class-string<ArrayNormalizable> $targetClass
+                         */
+                        ? $targetClass::denormalize($value)
+                        : throw Exception\FallbackIsRequired::unexpectedValue('array', $value),
                     ParameterKind::VALUE_OBJECT_INT,
                     ParameterKind::VALUE_OBJECT_FLOAT,
-                    ParameterKind::VALUE_OBJECT_BOOL,
-                    ParameterKind::VALUE_OBJECT_ARRAY => self::denormalizeValueObject($value, $kind, $targetClass),
+                    ParameterKind::VALUE_OBJECT_BOOL => self::denormalizeValueObject($value, $kind, $targetClass),
                     ParameterKind::NESTED => is_array($value)
                         ? $this->buildNested($value, $targetClass, $isIntCastToFloat, $format, $context)
                         : throw Exception\FallbackIsRequired::unexpectedValue('array', $value),
@@ -502,9 +512,14 @@ final class KnownConstructionNormalizer implements NormalizerInterface, Denormal
                         )
                         : throw Exception\FallbackIsRequired::unexpectedValue('array', $value),
                 };
-            } catch (Exception\FallbackIsRequired $exception) {
-                throw $exception->at($class, $name);
             }
+        } catch (Exception\FallbackIsRequired $exception) {
+            throw $exception->at($class, $name);
+        } catch (UnsupportedException) {
+            // Thrown by a value object or the constructor of a nested class. AbstractObjectNormalizer::validateAndDenormalize() swallows it
+            // for a nullable (union) type and throws its own exception instead. Every other exception of the serializer (and any other
+            // exception) is thrown by the PropertyNormalizer as is, with or without a nullable type, so it's left to bubble up the same way.
+            throw Exception\FallbackIsRequired::valueNotDenormalizable()->at($class, $name);
         }
 
         // Named arguments (like the PropertyNormalizer), so a plan that doesn't match the constructor (anymore) fails instead of passing
@@ -623,33 +638,13 @@ final class KnownConstructionNormalizer implements NormalizerInterface, Denormal
 
     /**
      * Same as the self-aware normalizers, with the type of the value checked before, so that a TypeError is thrown by the
-     * PropertyNormalizer path with its message.
+     * PropertyNormalizer path with its message. An UnsupportedException is handled by build().
      *
      * @param class-string $class
      *
      * @throws Exception\FallbackIsRequired
      */
     private static function denormalizeValueObject(
-        mixed $value,
-        int $kind,
-        string $class,
-    ): object {
-        try {
-            return self::denormalizeValueObjectOfKind($value, $kind, $class);
-        } catch (UnsupportedException) {
-            // AbstractObjectNormalizer::validateAndDenormalize() swallows it for a nullable (union) type and throws its own exception
-            // instead. Every other exception of the serializer (and any other exception) is thrown by the PropertyNormalizer as is,
-            // with or without a nullable type, so it's left to bubble up the same way.
-            throw Exception\FallbackIsRequired::valueObjectNotDenormalizable();
-        }
-    }
-
-    /**
-     * @param class-string $class
-     *
-     * @throws Exception\FallbackIsRequired
-     */
-    private static function denormalizeValueObjectOfKind(
         mixed $value,
         int $kind,
         string $class,
@@ -1047,7 +1042,14 @@ final class KnownConstructionNormalizer implements NormalizerInterface, Denormal
             if ($value !== null
                 && !is_scalar($value)
             ) {
-                $value = $this->normalizeValue($value, $format, $context, $isNullSkipped, $isEmptyObjectPreserved);
+                // Value objects are the most common values, normalized without the call of normalizeValue() once their kind is known
+                $value = is_object($value)
+                    && ($this->normalizationKinds[$value::class] ?? null) === self::NORMALIZATION_VALUE_OBJECT
+                        /**
+                         * @var StringNormalizable|IntNormalizable|FloatNormalizable|BoolNormalizable|ArrayNormalizable $value
+                         */
+                        ? $value->normalize()
+                        : $this->normalizeValue($value, $format, $context, $isNullSkipped, $isEmptyObjectPreserved);
             }
 
             if ($value === null
@@ -1125,17 +1127,16 @@ final class KnownConstructionNormalizer implements NormalizerInterface, Denormal
      */
     private function normalizationKind(string $class): int
     {
+        // Before the plan: a value object never has one, so it would only be looked up in the cache pool for nothing
+        if ($this->isValueObjectHandledInline($class)) {
+            return $this->normalizationKinds[$class] = self::NORMALIZATION_VALUE_OBJECT;
+        }
+
         $plan = $this->plan($class);
 
-        $normalizationKind = match (true) {
-            $this->isValueObjectHandledInline($class) => self::NORMALIZATION_VALUE_OBJECT,
-            $plan !== false && $plan['isNormalizable'] => self::NORMALIZATION_PLANNED,
-            default => self::NORMALIZATION_SERIALIZER,
-        };
-
-        $this->normalizationKinds[$class] = $normalizationKind;
-
-        return $normalizationKind;
+        return $this->normalizationKinds[$class] = $plan !== false && $plan['isNormalizable']
+            ? self::NORMALIZATION_PLANNED
+            : self::NORMALIZATION_SERIALIZER;
     }
 
     /**

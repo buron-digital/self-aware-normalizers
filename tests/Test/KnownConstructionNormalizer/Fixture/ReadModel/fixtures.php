@@ -166,6 +166,7 @@ namespace BuronDigital\SelfAwareNormalizers\Test\KnownConstructionNormalizer\Fix
     use BuronDigital\SelfAwareNormalizers\Test\KnownConstructionNormalizer\Fixture\ValueObject\Point;
     use BuronDigital\SelfAwareNormalizers\Test\KnownConstructionNormalizer\Fixture\ValueObject\StrictName;
     use BuronDigital\SelfAwareNormalizers\Test\KnownConstructionNormalizer\Fixture\ValueObject\Weight;
+    use Symfony\Component\Serializer\Exception\UnsupportedException;
 
     // -- Supported
 
@@ -361,6 +362,29 @@ namespace BuronDigital\SelfAwareNormalizers\Test\KnownConstructionNormalizer\Fix
         public function __construct(
             public ?StrictName $name,
             public StrictName $otherName,
+        ) {
+        }
+    }
+
+    /**
+     * Its constructor throws an exception of the serializer, which the PropertyNormalizer handles differently for a nullable (union) type.
+     */
+    final readonly class StrictLeaf
+    {
+        public function __construct(
+            public string $name,
+        ) {
+            if ($name === 'unsupported') {
+                throw new UnsupportedException('The name is not supported.');
+            }
+        }
+    }
+
+    final readonly class WithStrictLeaf
+    {
+        public function __construct(
+            public ?StrictLeaf $leaf,
+            public StrictLeaf $otherLeaf,
         ) {
         }
     }

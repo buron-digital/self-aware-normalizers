@@ -66,9 +66,9 @@ final class FallbackIsRequired extends \RuntimeException
         return new self(sprintf('the constructor failed (%s: %s)', $error::class, $error->getMessage()));
     }
 
-    public static function valueObjectNotDenormalizable(): self
+    public static function valueNotDenormalizable(): self
     {
-        return new self('the value object can not be denormalized from the value');
+        return new self('the value can not be denormalized (UnsupportedException)');
     }
 
     public static function serializerFailed(

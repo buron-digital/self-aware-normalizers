@@ -44,11 +44,13 @@ use BuronDigital\SelfAwareNormalizers\Test\KnownConstructionNormalizer\Fixture\R
 use BuronDigital\SelfAwareNormalizers\Test\KnownConstructionNormalizer\Fixture\ReadModel\Scalars;
 use BuronDigital\SelfAwareNormalizers\Test\KnownConstructionNormalizer\Fixture\ReadModel\Signatories;
 use BuronDigital\SelfAwareNormalizers\Test\KnownConstructionNormalizer\Fixture\ReadModel\SignedContract;
+use BuronDigital\SelfAwareNormalizers\Test\KnownConstructionNormalizer\Fixture\ReadModel\StrictLeaf;
 use BuronDigital\SelfAwareNormalizers\Test\KnownConstructionNormalizer\Fixture\ReadModel\Tree;
 use BuronDigital\SelfAwareNormalizers\Test\KnownConstructionNormalizer\Fixture\ReadModel\TypeMismatch;
 use BuronDigital\SelfAwareNormalizers\Test\KnownConstructionNormalizer\Fixture\ReadModel\ValueObjects;
 use BuronDigital\SelfAwareNormalizers\Test\KnownConstructionNormalizer\Fixture\ReadModel\WithInheritedSecret;
 use BuronDigital\SelfAwareNormalizers\Test\KnownConstructionNormalizer\Fixture\ReadModel\WithSettings;
+use BuronDigital\SelfAwareNormalizers\Test\KnownConstructionNormalizer\Fixture\ReadModel\WithStrictLeaf;
 use BuronDigital\SelfAwareNormalizers\Test\KnownConstructionNormalizer\Fixture\ReadModel\WithStrictName;
 use BuronDigital\SelfAwareNormalizers\Test\KnownConstructionNormalizer\Fixture\ValueObject\Count;
 use BuronDigital\SelfAwareNormalizers\Test\KnownConstructionNormalizer\Fixture\ValueObject\Flag;
@@ -66,6 +68,7 @@ use BuronDigital\SelfAwareNormalizers\Test\KnownConstructionNormalizer\Union\Uni
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use Symfony\Bundle\FrameworkBundle\Test\KernelTestCase;
+use Symfony\Component\Cache\Adapter\ArrayAdapter;
 use Symfony\Component\Cache\Adapter\PhpFilesAdapter;
 use Symfony\Component\Filesystem\Filesystem;
 use Symfony\Component\Serializer\Encoder\JsonEncoder;
@@ -361,6 +364,29 @@ final class KnownConstructionNormalizerTest extends KernelTestCase
             ['exception', NotNormalizableValueException::class],
             array_slice(SerializerComparison::outcome(static fn () => $comparison->plan->denormalize($variants[0], WithStrictName::class)), 0, 2),
         );
+    }
+
+    #[Test]
+    public function unsupported_exception_of_a_nested_constructor_leads_to_the_same_result_as_with_the_property_normalizer(): void
+    {
+        // -- Arrange
+        $comparison = $this->comparison();
+        $valid = ['name' => 'Example'];
+        $unsupported = ['name' => 'unsupported'];
+        $variants = [
+            ['leaf' => $valid, 'otherLeaf' => $valid],
+            ['leaf' => $unsupported, 'otherLeaf' => $valid],
+            ['leaf' => $valid, 'otherLeaf' => $unsupported],
+        ];
+
+        // -- Act
+        $differences = [];
+        foreach ($variants as $data) {
+            $differences[] = self::differenceOfDenormalization($comparison, $data, WithStrictLeaf::class, null, json_encode($data, JSON_THROW_ON_ERROR));
+        }
+
+        // -- Assert
+        self::assertSame([], array_values(array_filter($differences)));
     }
 
     #[Test]
@@ -1126,6 +1152,33 @@ final class KnownConstructionNormalizerTest extends KernelTestCase
      * call for a class without plan as fallback.
      */
     #[Test]
+    public function the_recorder_distinguishes_a_missing_value_from_null(): void
+    {
+        // -- Arrange
+        $comparison = $this->comparison();
+        $recorder = new Debug\Recorder();
+        $knownConstructionNormalizer = new KnownConstructionNormalizer($comparison->planFactory, $comparison->knownConstructionNormalizer, null, 'test', [], [], $recorder);
+
+        // -- Act
+        // The fallback throws for both
+        SerializerComparison::outcome(static fn () => $knownConstructionNormalizer->denormalize([], StrictLeaf::class));
+        SerializerComparison::outcome(static fn () => $knownConstructionNormalizer->denormalize(['name' => null], StrictLeaf::class));
+
+        // -- Assert
+        self::assertSame(
+            [
+                Debug\Recorder::DENORMALIZE => [
+                    StrictLeaf::class => [
+                        sprintf('%s::$name: missing key', StrictLeaf::class) => 1,
+                        sprintf('%s::$name: null for a non-nullable parameter', StrictLeaf::class) => 1,
+                    ],
+                ],
+            ],
+            $recorder->recorded()['fallbacks'],
+        );
+    }
+
+    #[Test]
     public function the_recorder_gets_why_the_plan_is_not_used(): void
     {
         // -- Arrange
@@ -1331,6 +1384,29 @@ final class KnownConstructionNormalizerTest extends KernelTestCase
         self::assertSame($referenceOutcomes, $outcomes);
         self::assertFalse($isUncachedClassSupported);
         self::assertSame([true, true, true], $areCachedClassesSupported);
+    }
+
+    #[Test]
+    public function plans_of_value_objects_are_not_looked_up_in_the_cache_for_the_normalization(): void
+    {
+        // -- Arrange
+        $comparison = $this->comparison();
+        $planCache = new ArrayAdapter();
+        $serializer = $comparison->serializerWith(
+            static fn (PlanFactory $planFactory, array $defaultContext): KnownConstructionNormalizer => new KnownConstructionNormalizer($planFactory, $comparison->knownConstructionNormalizer, $planCache, 'test', $defaultContext),
+        );
+        $sample = new WithStrictName(new StrictName('Example'), new StrictName('Other example'));
+
+        // -- Act
+        $normalized = $serializer->normalize($sample);
+
+        // -- Assert
+        self::assertSame(['name' => 'Example', 'otherName' => 'Other example'], $normalized);
+        // A lookup of the value object would have stored that it has no plan
+        self::assertSame(
+            [sprintf('plan-v4.test.%s', strtr(WithStrictName::class, '\\', '.'))],
+            array_keys($planCache->getValues()),
+        );
     }
 
     #[Test]

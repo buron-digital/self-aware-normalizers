@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.0.4
+
+- `KnownConstructionNormalizer`: value objects are normalized without looking up a plan first, which they never have. With a `plan_cache_pool`, this saves one cache lookup per value object class and request.
+- `KnownConstructionNormalizer`: the denormalization has less overhead per constructor parameter, and nested value objects are normalized with fewer calls.
+- `KnownConstructionNormalizer`: an `UnsupportedException` thrown by the constructor of a nested class for a nullable parameter leads to the same exception as with the `PropertyNormalizer`.
+
 ## 2.0.3
 
 - Fixed a regression of 2.0.2 for doctrine types registered with a `*NormalizableThroughLookupType` class by other packages (e.g. `buron-digital/date-time-precision`) or the app (`types` in the `doctrine.yaml`) instead of the automatic registration. With `doctrine/doctrine-bundle` 3.4, `doctrine/dbal` 4.6 and `doctrine/orm` 3.8 (or without the ORM), the type services of the bundle gave each connection a type provider with instances of its own for those types, which didn't know their class and failed on every conversion (e.g. hydration or `doctrine:schema:update`) with `TypeNotRegistered: Type of the class …ThroughLookupType@… is not registered.`
