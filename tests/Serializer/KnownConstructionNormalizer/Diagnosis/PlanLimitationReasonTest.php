@@ -152,7 +152,7 @@ final class PlanLimitationReasonTest extends TestCase
         self::assertSame('Inner::$count: int expected, string given', FallbackIsRequired::unexpectedValue('int', '1')->at('Inner', 'count')->at('Outer', 'inner')->describe());
         self::assertSame('Example: the constructor failed (TypeError: Invalid.)', FallbackIsRequired::constructorFailed(new \TypeError('Invalid.'))->at('Example', null)->describe());
         self::assertSame('key int of the wrong type', FallbackIsRequired::invalidKey(7)->describe());
-        self::assertSame('the value object can not be denormalized from the value', FallbackIsRequired::valueObjectNotDenormalizable()->describe());
+        self::assertSame('the value can not be denormalized (UnsupportedException)', FallbackIsRequired::valueNotDenormalizable()->describe());
         self::assertSame('the serializer failed to denormalize Example (LogicException: Invalid.)', FallbackIsRequired::serializerFailed('Example', new \LogicException('Invalid.'))->describe());
         self::assertSame('no normalizer of the serializer supports Example', FallbackIsRequired::serializerFailed('Example', null)->describe());
         self::assertSame('Example has no plan', FallbackIsRequired::noPlan('Example')->describe());

@@ -92,12 +92,6 @@
         "BuronDigital\\SelfAwareNormalizers\\Serializer\\KnownConstructionNormalizer\\KnownConstructionNormalizer::contextOfObject"
       ]
     },
-    "MatchArmRemoval": {
-      "ignore": [
-        // Without the arms, value objects and planned objects are normalized through the serializer, with the same result
-        "BuronDigital\\SelfAwareNormalizers\\Serializer\\KnownConstructionNormalizer\\KnownConstructionNormalizer::normalizationKind"
-      ]
-    },
     "LogicalAndAllSubExprNegation": {
       "ignore": [
         // Objects normalized directly through the plan or through the serializer (which selects the known construction normalizer) have the same result
