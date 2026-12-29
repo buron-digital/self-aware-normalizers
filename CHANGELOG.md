@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 2.0.4
 
 - `KnownConstructionNormalizer`: value objects are normalized without looking up a plan first, which they never have. With a `plan_cache_pool`, this saves one cache lookup per value object class and request.
 - `KnownConstructionNormalizer`: the denormalization has less overhead per constructor parameter, and nested value objects are normalized with fewer calls.
